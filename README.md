@@ -29,8 +29,10 @@
 Freertos-Model-GCC/
 ├── Core/
 │   ├── Inc/FreeRTOSConfig.h      # 工程配置，逐项中文注释
-│   ├── Inc/app_freertos.h       # 自定义应用接口和调试变量
-│   └── Src/app_freertos.c       # 示例任务、调度启动和故障钩子
+│   ├── Inc/app_freertos.h       # 可替换示例的接口和计数变量
+│   ├── Src/app_freertos.c       # 示例任务与调度启动
+│   ├── Inc/freertos_hooks.h     # 独立故障诊断接口和状态
+│   └── Src/freertos_hooks.c     # 应用级断言和故障钩子
 ├── FreeRTOS/                    # 仅包含未改动内容的官方文件
 │   ├── Inc/                     # 内核头文件
 │   ├── Src/                     # 内核源文件
@@ -57,7 +59,7 @@ Freertos-Model-GCC/
 
 FreeRTOS 官方文件的内容没有修改，只调整了存放路径。版本、下载地址、归档 SHA-256 和原始路径映射见 [cmake/freertos/UPSTREAM.md](cmake/freertos/UPSTREAM.md)。
 
-`Core/Inc/FreeRTOSConfig.h`、`Core/Inc/app_freertos.h`、`Core/Src/app_freertos.c` 和构建接入代码是本工程自定义内容。新的业务代码继续放在 `Core`，不要写入 `FreeRTOS` 目录。
+`Core/Inc/FreeRTOSConfig.h`、`app_freertos.c/.h`、`freertos_hooks.c/.h` 和构建接入代码是本工程自定义内容。新的业务代码继续放在 `Core`，不要写入 `FreeRTOS` 目录。
 
 已移除当前工程未使用的 CMSIS DSP、NN、RTOS、RTOS2、Cortex-A 支持、重复 Core 头文件目录、预编译库、示例和测试。所需的 `CMSIS/Include`、STM32 器件支持及许可证保留；后续使用这些扩展组件时需按需引入。
 
@@ -142,6 +144,34 @@ Copy-Item .vscode/launch.example.json .vscode/launch.json
 
 `main()` 完成 HAL、系统时钟和 GPIO 初始化后，在 `USER CODE BEGIN 2` 中调用 `AppFreeRTOS_Start()`，创建两个任务并启动调度器。业务逻辑应放入任务，不放在 `main()` 中调度器启动之后的循环里。
 
+### 替换或删除示例任务
+
+`app_freertos.c/.h` 只承载可替换的计数示例。替换成 LED 等业务任务时：
+
+1. 在 `main.c` 用户区域移除示例头文件和 `AppFreeRTOS_Start()` 调用，改为创建自己的任务并调用 `vTaskStartScheduler()`。
+2. 删除或从 EIDE 构建中排除 `Core/Src/app_freertos.c`，同时在 `cmake/freertos/CMakeLists.txt` 中移除它的源文件项；示例头文件也可删除。
+3. 保持当前诊断配置时，保留 `freertos_hooks.c/.h` 的编译与包含路径；也可以替换为你自己的同接口实现。它们不依赖示例文件。CMake 的 hooks 源文件项与示例项分别列出，EIDE 通过 `Core/Src` 扫描钩子文件。
+
+### 可选诊断与应用故障钩子
+
+以下检查是本模板主动开启的可选诊断，并非运行 FreeRTOS 的必备条件。官方内核负责检查并调用应用接口；应用决定如何记录、停机或采用其他故障响应策略，因此具体处理函数不写入官方内核文件。
+
+| 官方配置入口 | 本模板当前设置 | 需要由应用提供的处理 |
+| --- | --- | --- |
+| `configASSERT(expression)` | 表达式为假时调用 `vApplicationAssert()` | 此函数名由本工程自行选用，不是官方固定 API；也可把处理直接写在宏中或调用其他函数 |
+| `configUSE_MALLOC_FAILED_HOOK` | `1`，启用 RTOS 分配失败钩子 | `vApplicationMallocFailedHook()`，这是官方约定的回调名称 |
+| `configCHECK_FOR_STACK_OVERFLOW` | `2`，启用任务栈检查 | `vApplicationStackOverflowHook()`，这是官方约定的回调名称 |
+
+当前实现独立存放在 [Core/Src/freertos_hooks.c](Core/Src/freertos_hooks.c)，诊断状态和停机接口声明在 [Core/Inc/freertos_hooks.h](Core/Inc/freertos_hooks.h)。它们属于工程支持代码，和可删除的 `app_freertos.c/.h` 示例分开维护。
+
+未启用某项检查、且代码不再引用相应函数时，无需实现那个钩子。有些移植教程未单独编写这些函数，是因为没有开启对应配置，或已由配置宏、生成代码、其他源文件提供实现。不能只删除仍被当前配置引用的函数，否则即使运行时没有发生故障，链接阶段也会报 `undefined reference`。
+
+开发和调试阶段建议保留这些检查，便于定位中断优先级或参数使用错误、内存不足和任务栈不足；它们会增加代码量和运行开销，后续可按项目资源和诊断需求取舍。关闭断言时还要同步检查 `configCHECK_HANDLER_INSTALLATION` 等依赖项。
+
+如果要移除整个 `freertos_hooks` 模块，除了调整检查配置，还需要清除剩余的头文件依赖和函数调用：当前默认示例在创建任务失败或调度器异常返回时，也会调用本工程的 `AppFreeRTOS_FaultStop()`。删除或替换示例与选择是否保留诊断功能，是两个可以独立进行的操作。
+
+### 任务栈与内存管理
+
 `Core/Inc/FreeRTOSConfig.h` 各参数已有中文注释。当前两个任务各分配 256 个栈单位，即 1024 字节；空闲任务为 128 个单位，软件定时器任务为 256 个单位。栈深度以 `StackType_t` 为单位，Cortex-M3 每单位 4 字节。
 
 10 KB RTOS 堆供任务栈、控制块、队列和定时器对象共同使用。链接脚本中的 `_Min_Heap_Size` 属于 C 库堆预留，与 RTOS 堆不同。新增任务后可检查 `xPortGetFreeHeapSize()`、`xPortGetMinimumEverFreeHeapSize()` 和 `uxTaskGetStackHighWaterMark()`。
@@ -158,7 +188,9 @@ Copy-Item .vscode/launch.example.json .vscode/launch.json
 
 切换时同时修改 `cmake/freertos/CMakeLists.txt` 中唯一的 `MemMang/heap_N.c` 和 `.eide/eide.yml` 中的四个 heap 排除项。`heap_3`、`heap_5` 还需要完成相应内存配置，不能只替换文件名。
 
-故障钩子记录错误后关闭中断并停机，可在 `FaultStop()` 设断点：
+### 当前故障码与定位方法
+
+本模板的故障策略是记录错误后关闭中断并停机，可在 `freertos_hooks.c` 的 `AppFreeRTOS_FaultStop()` 设断点。下面的故障码是本工程自定义值，不是 FreeRTOS 官方错误码：
 
 | `g_freertos_fault` | 含义 |
 | --- | --- |

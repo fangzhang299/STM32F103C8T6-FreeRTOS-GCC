@@ -19,6 +19,8 @@ target_include_directories(freertos_kernel PUBLIC
 target_link_libraries(freertos_kernel PUBLIC stm32cubemx)
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    # Required application hooks are independent of the replaceable demo below.
+    ${CMAKE_CURRENT_LIST_DIR}/../../Core/Src/freertos_hooks.c
     ${CMAKE_CURRENT_LIST_DIR}/../../Core/Src/app_freertos.c
 )
 target_link_libraries(${CMAKE_PROJECT_NAME} freertos_kernel)

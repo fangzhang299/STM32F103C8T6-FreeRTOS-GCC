@@ -27,7 +27,13 @@ changing the allocator, and update both build configurations.
 Other ports, examples, co-routines and upstream CMake files are omitted.
 No download or machine-specific Cube repository is needed to build.
 
-Project settings live in `Core/Inc/FreeRTOSConfig.h`; the demonstration tasks and
-failure hooks live in `Core/Src/app_freertos.c`, with declarations in
-`Core/Inc/app_freertos.h`. These are project additions. The manually maintained
-build integration and this note live in `cmake/freertos/`.
+Project settings live in `Core/Inc/FreeRTOSConfig.h`. Replaceable demonstration
+tasks live in `Core/Src/app_freertos.c`, with declarations in
+`Core/Inc/app_freertos.h`. Application fault hooks and diagnostics are maintained
+separately in `Core/Src/freertos_hooks.c` and `Core/Inc/freertos_hooks.h`; keep
+these when removing the demo if the corresponding hooks remain enabled.
+`vApplicationMallocFailedHook` and `vApplicationStackOverflowHook` are official
+application callback names. `vApplicationAssert` is this project's choice of
+handler for the configurable `configASSERT` macro, not a required kernel API.
+These files are project additions. The manually maintained build integration and
+this note live in `cmake/freertos/`.

@@ -160,7 +160,7 @@
 #define configCHECK_FOR_STACK_OVERFLOW           2
 
 /* RTOS 堆分配失败时调用 vApplicationMallocFailedHook()。
- * 本工程在 app_freertos.c 中记录故障并停机；不等同于拦截 C 库 malloc 的失败。
+ * 本工程在 freertos_hooks.c 中记录故障并停机；不等同于拦截 C 库 malloc 的失败。
  */
 #define configUSE_MALLOC_FAILED_HOOK             1
 
@@ -279,13 +279,16 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* 工程断言处理函数，实现在 Core/Src/app_freertos.c 中，记录出错文件和行号。 */
+/* 工程断言处理函数，实现在 Core/Src/freertos_hooks.c 中，记录出错文件和行号。
+ * vApplicationAssert 是本工程自行选用的名称，不是官方强制要求的函数名。
+ */
 void vApplicationAssert(const char *file, uint32_t line);
 #ifdef __cplusplus
 }
 #endif
 
-/* 表达式为假时记录断言位置并停机，便于调试优先级、异常入口等配置错误。
+/* configASSERT 是官方配置入口，具体故障响应策略由应用决定。
+ * 本工程选择在表达式为假时记录位置并停机，便于调试优先级、异常入口等配置错误。
  * 这是 FreeRTOS 内核断言，独立于 HAL 的 USE_FULL_ASSERT 开关。
  */
 #define configASSERT(expression) \
