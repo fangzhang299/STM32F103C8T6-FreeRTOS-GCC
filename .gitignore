@@ -1,0 +1,20 @@
+# dot files
+/.vscode/launch.json
+/CMakeUserPresets.json
+/.settings
+/.eide/log
+/.eide.usr.ctx.json
+
+# project out
+/build
+/bin
+/obj
+/out
+/CMakeCache.txt
+/CMakeFiles/
+/compile_commands.json
+/RTE_Components.h
+
+# eide template
+*.ept
+*.eide-template
