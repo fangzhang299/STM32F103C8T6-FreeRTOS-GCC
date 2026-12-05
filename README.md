@@ -83,7 +83,9 @@ FreeRTOS 官方文件的内容没有修改，只调整了存放路径。版本�
 
 EIDE 源目录为 `Core/Src`、HAL 驱动源目录、`FreeRTOS/Src`、`FreeRTOS/portabl-GCC`、`FreeRTOS/MemMang`。启动文件通过 EIDE 虚拟文件列表单独加入；不要把整个 `Drivers` 作为源目录。
 
-`.vscode/tasks.json` 中的 `build`、`rebuild`、`flash`、`build and flash` 调用的是 EIDE。源码补全和编辑时诊断由工作区的 `cl.eide` 配置提供。
+`.vscode/tasks.json` 中的 `build`、`rebuild`、`flash`、`build and flash` 调用的是 EIDE。使用 Microsoft C/C++ 扩展时，包含路径和芯片宏由工作区的 `cl.eide` 配置提供。
+
+编辑器使用 Microsoft C/C++ + EIDE 的配置提供接口，无需手动维护编译数据库路径。在 VS Code 用户设置中启用 `C_Cpp.inlayHints.parameterNames.enabled`，并为 C/C++ 开启 `editor.inlayHints.enabled`，即可显示灰色参数名提示；该提示不写入源码，也不影响编译。
 
 ## 4. 使用 CMake 构建
 

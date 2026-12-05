@@ -1,0 +1,18 @@
+CompileFlags:
+  # compile_commands.json 所在的目录，不是文件本身
+  # 相对路径从当前 .clangd 文件所在目录开始计算
+  # 你当前的 EIDE 项目使用 build/Debug
+  CompilationDatabase: build/Debug
+
+Completion:
+  # 补全函数时，同时插入参数占位符，方便逐项填写
+  # FullPlaceholders：包含参数占位符
+  # Delimiters：只插入括号
+  # None：只补全函数名
+  ArgumentLists: FullPlaceholders
+
+Diagnostics:
+  # 提示可能没有使用的 #include
+  # Strict：开启提示
+  # None：关闭这类提示，其他错误检查仍然保留
+  UnusedIncludes: Strict
