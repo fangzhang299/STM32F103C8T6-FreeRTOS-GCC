@@ -33,6 +33,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_freertos.h"
 /* Includes（头文件）：在这里 #include 自己使用的模块头文件。
  * 当前 app_freertos.h 声明了示例的 AppFreeRTOS_Start()，并引入所需内核类型。
  * 新增业务可包含自己在 Core/Inc 下维护的 led_task.h 等头文件。
@@ -109,47 +110,45 @@ void SystemClock_Config(void);
 /* USER CODE END 0 */
 
 /**
- * @brief  应用入口：按硬件初始化顺序完成准备，然后交由 FreeRTOS 调度任务。
- * @retval int，当前程序正常运行时不会退出 main。
- */
+  * @brief  The application entry point.
+  * @retval int
+  */
 int main(void)
 {
 
-    /* USER CODE BEGIN 1 */
+  /* USER CODE BEGIN 1 */
     /* 区域 1：放 main 初始化阶段使用的局部变量、纯数据准备等代码。
      * 例如保存 xTaskCreate() 返回结果的 BaseType_t 临时变量，不在这里定义任务函数。
      * 此时尚未 HAL_Init，且没有完成系统时钟和外设初始化，不要依赖 HAL_Delay 或外设通信。
      * 被任务长期引用的数据放 PV，或明确声明为 static；不要依赖 main 的普通局部变量。
      */
-    /* USER CODE END 1 */
+  /* USER CODE END 1 */
 
-    /* MCU Configuration--------------------------------------------------------*/
+  /* MCU Configuration--------------------------------------------------------*/
 
-    /* HAL 基础初始化：设置 Flash、NVIC 优先级分组、HAL 时基，并执行 MSP 基础初始化。
-     * GPIO、串口、定时器等具体外设仍需要后面的 MX_xxx_Init()。
-     */
-    HAL_Init();
+  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
+  HAL_Init();
 
-    /* USER CODE BEGIN Init */
+  /* USER CODE BEGIN Init */
     /* Init：HAL_Init() 之后、最终系统时钟配置之前的用户区域。
      * HAL 基础时基已经建立，但不能假设 CPU 已经是 72 MHz，也不能假设外设已配置好。
      * 只放确实需要在此阶段完成、且不依赖最终时钟和外设的准备；普通业务通常保持空白。
      */
-    /* USER CODE END Init */
+  /* USER CODE END Init */
 
-    /* 配置本工程的 HSE + PLL 时钟，将 HCLK 从启动阶段的频率切换到 72 MHz。 */
-    SystemClock_Config();
+  /* Configure the system clock */
+  SystemClock_Config();
 
-    /* USER CODE BEGIN SysInit */
+  /* USER CODE BEGIN SysInit */
     /* SysInit：系统时钟已配置完成，此时 SystemCoreClock 应为 72000000。
      * 适合必须在外设初始化之前执行、且只依赖已稳定系统时钟的用户准备。
      * 下面的 MX_GPIO_Init() 尚未执行；调用 GPIO、UART 等业务前仍需完成相应初始化。
      */
-    /* USER CODE END SysInit */
+  /* USER CODE END SysInit */
 
-    /* 初始化 CubeMX 已启用的具体外设；新增 UART、TIM 等后，对应 MX_xxx_Init() 会在此生成。 */
-    MX_GPIO_Init();
-    /* USER CODE BEGIN 2 */
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
+  /* USER CODE BEGIN 2 */
     /* 区域 2：外设初始化完成后的一次性应用入口，主要业务启动代码放这里。
      * 推荐顺序：自定义驱动/外设准备 -> 创建队列、互斥锁等 -> 创建任务 -> 启动调度器。
      * 依赖 HAL 超时或 HAL_Delay 的初始化尽量在创建 RTOS 对象之前完成，避免临界区影响时基。
@@ -163,65 +162,63 @@ int main(void)
      * 更换示例任务时，按当前诊断配置保留独立的 freertos_hooks.c/.h 或提供等价实现。
      */
     AppFreeRTOS_Start();
-    /* USER CODE END 2 */
+  /* USER CODE END 2 */
 
-    /* CubeMX 保留的主循环结构；当前启动接口设计为不返回，因此正常 FreeRTOS 运行不会到达此处。 */
-    /* USER CODE BEGIN WHILE */
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
     /* 裸机程序可以在下面循环中轮询业务；本模板应在各任务的循环中编写周期业务。
      * 不要为了让这里执行而把 vTaskStartScheduler() 换成 vTaskEndScheduler()。
      */
     while (1)
     {
-        /* USER CODE END WHILE */
+    /* USER CODE END WHILE */
 
-        /* USER CODE BEGIN 3 */
+    /* USER CODE BEGIN 3 */
         /* 区域 3：属于 main 的循环体，不属于任何 FreeRTOS 任务。
          * 当前默认流程到达不了这里，放在此处的 LED 闪烁等代码不会被正常调度执行。
          * 只有主动改成裸机流程或另行设计启动逻辑时，才在这里添加主循环业务。
          */
     }
-    /* USER CODE END 3 */
+  /* USER CODE END 3 */
 }
 
 /**
- * @brief 配置系统时钟；通常在 CubeMX 时钟树中调整，然后重新生成对应代码。
- * @retval 无。
- */
+  * @brief System Clock Configuration
+  * @retval None
+  */
 void SystemClock_Config(void)
 {
-    RCC_OscInitTypeDef RCC_OscInitStruct = {0};
-    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-    /** 设置振荡器和 PLL：本工程外部 HSE 为 8 MHz，预分频为 1，PLL 倍频为 9。
-     * PLL 输出为 8 MHz / 1 * 9 = 72 MHz。下面保留 HSI 开启，不表示最终 CPU 使用 HSI。
-     * 最终时钟源还要由后面的 SYSCLKSource 选择；失败时进入 Error_Handler()。
-     */
-    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
-    RCC_OscInitStruct.HSEState = RCC_HSE_ON;
-    RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
-    RCC_OscInitStruct.HSIState = RCC_HSI_ON;
-    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-    RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-    RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
-    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
-    {
-        Error_Handler();
-    }
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+  RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
+  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
-    /** 选择 PLL 为系统时钟：AHB /1 得 HCLK 72 MHz，APB1 /2 得 36 MHz，APB2 /1 得 72 MHz。
-     * HAL_RCC_ClockConfig() 成功后会更新 SystemCoreClock 并重新配置 HAL 时基。
-     * FreeRTOS 随后按更新后的时钟计算节拍；不能只把 SystemCoreClock 变量手改成期望频率。
-     */
-    RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
-    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
-    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
-    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
 
-    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
-    {
-        Error_Handler();
-    }
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
 }
 
 /* USER CODE BEGIN 4 */
@@ -233,39 +230,62 @@ void SystemClock_Config(void)
 /* USER CODE END 4 */
 
 /**
- * @brief  初始化失败等错误的停机入口，可在此设置断点检查调用栈。
- * @retval 无，当前实现不返回。
- */
+  * @brief  Period elapsed callback in non blocking mode
+  * @note   This function is called  when TIM4 interrupt took place, inside
+  * HAL_TIM_IRQHandler(). It makes a direct call to HAL_IncTick() to increment
+  * a global variable "uwTick" used as application time base.
+  * @param  htim : TIM handle
+  * @retval None
+  */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  /* USER CODE BEGIN Callback 0 */
+
+  /* USER CODE END Callback 0 */
+  if (htim->Instance == TIM4)
+  {
+    HAL_IncTick();
+  }
+  /* USER CODE BEGIN Callback 1 */
+
+  /* USER CODE END Callback 1 */
+}
+
+/**
+  * @brief  This function is executed in case of error occurrence.
+  * @retval None
+  */
 void Error_Handler(void)
 {
-    /* USER CODE BEGIN Error_Handler_Debug */
+  /* USER CODE BEGIN Error_Handler_Debug */
     /* Error_Handler_Debug：放错误记录、断点或确认可用的故障指示。
      * 它可能在时钟或外设尚未初始化成功时调用，因此不能假设 LED、串口等一定可用。
      * 当前策略是关闭可屏蔽中断并停在死循环；可在此查看调试器的调用堆栈定位来源。
-     * 此后 SysTick 不再通过中断推进，不调用 HAL_Delay；也不在这里使用任务阻塞等待接口。
+     * 此后 TIM4 和 SysTick 中断均无法推进计时，不调用 HAL_Delay 或任务阻塞等待接口。
      * 若要调整复位、日志等策略，应在这个用户区域内按系统需求实现。
      */
     __disable_irq();
     while (1)
     {
     }
-    /* USER CODE END Error_Handler_Debug */
+  /* USER CODE END Error_Handler_Debug */
 }
 #ifdef USE_FULL_ASSERT
 /**
- * @brief  HAL 参数断言回调；仅定义 USE_FULL_ASSERT 时编译，用于定位 HAL 参数检查失败。
- * @param  file 触发断言的文件名。
- * @param  line 对应源文件行号。
- * @retval 无。
- */
+  * @brief  Reports the name of the source file and the source line number
+  *         where the assert_param error has occurred.
+  * @param  file: pointer to the source file name
+  * @param  line: assert_param error line source number
+  * @retval None
+  */
 void assert_failed(uint8_t *file, uint32_t line)
 {
-    /* USER CODE BEGIN 6 */
+  /* USER CODE BEGIN 6 */
     /* 区域 6：HAL assert_param() 检查失败时的用户处理区，适合记录 file、line 或设置断点。
      * 当前函数只预留接口，没有主动停机；需要停机时，可按需求添加自己的处理。
      * printf 不是天然可用，必须先配置输出通道、重定向，并考虑当前外设是否已初始化。
      * HAL 的 USE_FULL_ASSERT 与 FreeRTOS 的 configASSERT 是两套检查；后者由 freertos_hooks.c 处理。
      */
-    /* USER CODE END 6 */
+  /* USER CODE END 6 */
 }
 #endif /* USE_FULL_ASSERT */

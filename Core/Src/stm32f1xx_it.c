@@ -59,6 +59,7 @@ void xPortSysTickHandler(void);
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
+extern TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN EV */
 
@@ -142,8 +143,6 @@ void UsageFault_Handler(void)
   }
 }
 
-/* SVC_Handler is implemented directly by the FreeRTOS GCC ARM_CM3 port. */
-
 /**
   * @brief This function handles Debug monitor.
   */
@@ -157,8 +156,6 @@ void DebugMon_Handler(void)
   /* USER CODE END DebugMonitor_IRQn 1 */
 }
 
-/* PendSV_Handler is implemented directly by the FreeRTOS GCC ARM_CM3 port. */
-
 /**
   * @brief This function handles System tick timer.
   */
@@ -167,9 +164,10 @@ void SysTick_Handler(void)
   /* USER CODE BEGIN SysTick_IRQn 0 */
 
   /* USER CODE END SysTick_IRQn 0 */
-  HAL_IncTick();
+
   /* USER CODE BEGIN SysTick_IRQn 1 */
-  /* HAL needs its tick before scheduling starts; the kernel must wait. */
+  /* SysTick serves FreeRTOS only; TIM4 maintains the HAL time base.
+   * Do not call the kernel tick handler before the scheduler starts. */
   if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
   {
     xPortSysTickHandler();
@@ -183,6 +181,20 @@ void SysTick_Handler(void)
 /* For the available peripheral interrupt handler names,                      */
 /* please refer to the startup file (startup_stm32f1xx.s).                    */
 /******************************************************************************/
+
+/**
+  * @brief This function handles TIM4 global interrupt.
+  */
+void TIM4_IRQHandler(void)
+{
+  /* USER CODE BEGIN TIM4_IRQn 0 */
+
+  /* USER CODE END TIM4_IRQn 0 */
+  HAL_TIM_IRQHandler(&htim4);
+  /* USER CODE BEGIN TIM4_IRQn 1 */
+
+  /* USER CODE END TIM4_IRQn 1 */
+}
 
 /* USER CODE BEGIN 1 */
 

@@ -17,7 +17,8 @@
 #define configCPU_CLOCK_HZ                       (SystemCoreClock)
 
 /* 系统节拍频率，单位 Hz：1000 Hz 表示每个 tick 为 1 ms。
- * 本工程 HAL 和 FreeRTOS 共用 SysTick，必须保持 1000，文件末尾有编译期检查。
+ * SysTick 专供 FreeRTOS；HAL 使用 TIM4 提供独立的 1 ms 时基。
+ * 可独立调整此频率；修改后检查延时换算、时间分辨率和 tick 计数器回绕时间。
  * 在任务中用 pdMS_TO_TICKS(毫秒数) 换算等待时间，不要把毫秒数直接当作 tick。
  */
 #define configTICK_RATE_HZ                       1000U
@@ -62,7 +63,7 @@
 #define configIDLE_SHOULD_YIELD                  1
 
 /* 关闭 tickless idle：空闲时仍周期性产生 SysTick。
- * 当前与 HAL 共用时基，不能直接开启；低功耗改造时需要同时处理 HAL 计时。
+ * HAL 使用独立 TIM4；开启低功耗前仍需设计 TIM4 在休眠期间的运行、暂停及时间补偿。
  */
 #define configUSE_TICKLESS_IDLE                  0
 
@@ -273,7 +274,8 @@
 #define xPortPendSVHandler                       PendSV_Handler
 
 /* 不将 xPortSysTickHandler 直接映射为 SysTick_Handler。
- * stm32f1xx_it.c 的 SysTick_Handler 需要先更新 HAL 时基，再按调度器状态调用内核。
+ * stm32f1xx_it.c 保留 SysTick_Handler 包装，按调度器启动状态调用内核。
+ * HAL_IncTick() 仅由 TIM4 周期回调调用，不在 SysTick 中累计。
  */
 
 #ifdef __cplusplus
@@ -293,10 +295,5 @@ void vApplicationAssert(const char *file, uint32_t line);
  */
 #define configASSERT(expression) \
     do { if (!(expression)) { vApplicationAssert(__FILE__, __LINE__); } } while (0)
-
-/* 当前共用时基要求每次 HAL_IncTick() 对应 1 ms，防止误改 tick 频率后时间失准。 */
-#if configTICK_RATE_HZ != 1000U
-#error "Shared HAL/FreeRTOS SysTick requires configTICK_RATE_HZ == 1000"
-#endif
 
 #endif /* FREERTOS_CONFIG_H */

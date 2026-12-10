@@ -14,7 +14,8 @@
 | CubeMX 工程 | [Freertos-Model-GCC.ioc](Freertos-Model-GCC.ioc)，CubeMX 6.15.0 |
 | HAL | STM32Cube FW_F1 V1.8.7 |
 | 内核 | FreeRTOS Kernel V11.3.3，原生 API，GCC ARM_CM3 端口 |
-| 调度 | 抢占式调度，开启同优先级时间片，1 kHz tick |
+| 调度 | 抢占式调度，开启同优先级时间片，默认 1 kHz tick |
+| 时基 | TIM4 为 HAL 提供固定 1 ms 时基；SysTick 专供 FreeRTOS |
 | 内存管理 | 默认 `heap_4.c`，RTOS 堆 10 KB；保留全部五种 heap 实现 |
 | 示例任务 | 500 ms 计数任务，优先级 2；1000 ms 计数任务，优先级 1 |
 | 调试接口 | ST-Link / SWD，PA13 为 SWDIO，PA14 为 SWCLK |
@@ -32,7 +33,8 @@ Freertos-Model-GCC/
 │   ├── Inc/app_freertos.h       # 可替换示例的接口和计数变量
 │   ├── Src/app_freertos.c       # 示例任务与调度启动
 │   ├── Inc/freertos_hooks.h     # 独立故障诊断接口和状态
-│   └── Src/freertos_hooks.c     # 应用级断言和故障钩子
+│   ├── Src/freertos_hooks.c     # 应用级断言和故障钩子
+│   └── Src/stm32f1xx_hal_timebase_tim.c # CubeMX 生成的 TIM4 HAL 时基
 ├── FreeRTOS/                    # 仅包含未改动内容的官方文件
 │   ├── Inc/                     # 内核头文件
 │   ├── Src/                     # 内核源文件
@@ -202,30 +204,45 @@ Copy-Item .vscode/launch.example.json .vscode/launch.json
 | 4 | 创建任务失败 |
 | 5 | 调度器异常返回 |
 
-## 7. 中断与 CubeMX 重新生成
+## 7. 独立时基、中断与 CubeMX 重新生成
 
-当前 HAL 和 FreeRTOS 共用 1 kHz SysTick。工程保留 `SysTick_Handler()`：始终调用 `HAL_IncTick()`，调度器启动后再调用官方 `xPortSysTickHandler()`。后者负责推进内核节拍及按需请求任务切换。
+HAL 和 FreeRTOS 使用独立时基：
+
+| 时基 | 中断处理 | 频率与用途 |
+| --- | --- | --- |
+| TIM4 | `TIM4_IRQHandler()` → `HAL_TIM_IRQHandler(&htim4)` → `HAL_TIM_PeriodElapsedCallback()` → `HAL_IncTick()` | 固定 1 kHz，为 HAL 毫秒计时、延时和驱动超时判断提供时基 |
+| SysTick | `SysTick_Handler()` → 调度器启动后调用 `xPortSysTickHandler()` | 由 `configTICK_RATE_HZ` 决定，默认 1 kHz，负责内核节拍、任务超时和按需请求任务切换 |
+
+TIM4 已预留给 HAL，不占用 GPIO，但业务代码不能再修改它的分频、周期或运行状态来实现 PWM、编码器等功能。时基实现在 [Core/Src/stm32f1xx_hal_timebase_tim.c](Core/Src/stm32f1xx_hal_timebase_tim.c)：`HAL_Init()` 阶段即启动 TIM4，系统时钟配置完成后由 HAL 重新计算分频。当前 APB1 为 36 MHz，TIM4 时钟为 72 MHz，分频到 1 MHz 后每 1000 次计数产生一次更新中断。不要在 `main()` 中再额外初始化或启动另一套 TIM4 配置。
+
+`HAL_IncTick()` 只在 `main.c` 的 TIM4 周期回调中调用，并检查 `htim->Instance == TIM4`；SysTick 中不再调用它，避免重复累计。增加其他定时器业务时扩展现有周期回调，不要重复定义同名函数。
 
 SVC、PendSV 通过 `FreeRTOSConfig.h` 映射到官方 `port.c`，分别用于启动首个任务和上下文切换；应用不能再定义同名空处理函数。启动文件及官方端口内容保持原样。
 
-保持 `NVIC_PRIORITYGROUP_4`。中断优先级编号越小越优先：0～4 不能调用 FreeRTOS API；5～15 可使用适用的 `...FromISR()` 接口，并会在内核使用 BASEPRI 保护临界区时暂缓响应。它与任务优先级的数值方向相反。
+保持 `NVIC_PRIORITYGROUP_4`，TIM4 抢占优先级为 4、子优先级为 0，`TICK_INT_PRIORITY` 同样为 4；SysTick 和 PendSV 优先级为 15。中断优先级编号越小越优先：按当前 FreeRTOS 配置，0～4 不能调用 FreeRTOS API；5～15 可使用适用的 `...FromISR()` 接口，并会在内核使用 BASEPRI 保护临界区时暂缓响应。TIM4 中断只维护 HAL 时间，可在这些常规临界区内运行，但仍受全局关中断影响。
 
-任务延时使用 `vTaskDelay()` 或 `xTaskDelayUntil()`。`HAL_Delay()` 会忙等；当前共用时基方案下不能直接调用 `HAL_SuspendTick()`、改变 HAL tick 频率或开启 tickless idle。动态切换系统时钟、独立暂停 HAL 时基或低功耗改造需要重新设计时基接入。
+任务等待使用 `vTaskDelay()` 或 `xTaskDelayUntil()`，毫秒通过 `pdMS_TO_TICKS()` 换算。`HAL_Delay()` 仍会忙等，分离时基不会使它变成任务阻塞接口。`configTICK_RATE_HZ` 可独立调整，例如 100 Hz 对应每 tick 10 ms，而 HAL 仍每 1 ms 累计一次。降低节拍频率时检查短延时是否被换算成 0 tick，并重新评估等待时间分辨率。
+
+`HAL_SuspendTick()`、`HAL_ResumeTick()` 现在仅控制 TIM4 更新中断，不会停止 FreeRTOS 的 SysTick；HAL 暂停期间不能依赖 HAL 延时和超时，恢复后也不会自动补回暂停期间的全部时间。当前生成实现固定为 1 ms 时基，不使用 `HAL_SetTickFreq()` 动态修改 HAL tick 频率。`configUSE_TICKLESS_IDLE` 保持 0；开启低功耗前仍需处理 TIM4 在不同休眠模式下的运行和时间补偿，不能仅凭时基分离就直接启用。
 
 CubeMX 只管理时钟、芯片和外设。打开 `Freertos-Model-GCC.ioc`，重新生成前保持：
 
 - 勾选保留用户代码（`ProjectManager.KeepUserCode=true`），保留 `main()` 的生成（`ProjectManager.NoMain=false`）。
-- SYS 使用 Serial Wire 和 SysTick；不启用 CubeMX 自带的 FreeRTOS 中间件。
-- NVIC 代码生成中，SVC、PendSV 的 `Generate IRQ handler` 关闭，SysTick 保持开启。
+- SYS 的 Debug 使用 Serial Wire，Timebase Source 选择 TIM4；不启用 CubeMX 自带的 FreeRTOS 中间件。
+- NVIC 使用 `NVIC_PRIORITYGROUP_4`；TIM4 中断启用，抢占优先级为 4、子优先级为 0。
+- NVIC 代码生成中，SVC、PendSV 的 `Generate IRQ handler` 关闭，SysTick 和 TIM4 保持开启。
 - 工程名为 `Freertos-Model-GCC`，输出到当前工程目录。
 
 重新生成后检查：
 
-1. `main.c` 的用户区域保留 `#include "app_freertos.h"` 和 `AppFreeRTOS_Start()`。
-2. `stm32f1xx_it.c` 保留 SysTick 用户区域中的内核调用，没有重新生成 SVC/PendSV 空实现。
-3. 根 `CMakeLists.txt` 保留 `add_subdirectory(cmake/freertos)`；自定义配置文件和任务源码仍在 `Core`。
-4. EIDE 的源目录、包含目录及 heap 排除项正确；新增外设的头文件和源文件参与构建。
-5. 重新构建并在板上观察计数、时钟和故障码。若 CubeMX 重新复制了未使用的 CMSIS 示例或库，按实际依赖清理。
+1. `main.c` 的用户区域保留 `#include "app_freertos.h"` 和 `AppFreeRTOS_Start()`，TIM4 周期回调中仅累计一次 HAL tick。
+2. `stm32f1xx_it.c` 的 SysTick 用户区域保留内核调用和启动状态检查，不含 `HAL_IncTick()`，也没有重新生成 SVC/PendSV 空实现。
+3. `TIM4_IRQHandler()` 调用 `HAL_TIM_IRQHandler(&htim4)`；`HAL_TIM_MODULE_ENABLED` 已启用，`TICK_INT_PRIORITY` 为 4。
+4. 根 `CMakeLists.txt` 保留 `add_subdirectory(cmake/freertos)`；自定义配置文件和任务源码仍在 `Core`。
+5. CMake 和 EIDE 均编译 TIM4 时基文件及 HAL TIM/TIM EX 驱动，保持单一 heap，排除 HAL 驱动目录中的 `*_template.c` 示例。
+6. 重新检查本节说明及自定义注释，CubeMX 用户区域外的修改可能被覆盖。
+
+板上验证时，先确认调度器启动前 HAL 时间递增，再观察两个任务的 500 ms、1000 ms 周期及故障码。分别使用 1000 Hz 和 100 Hz 构建并烧录：每实际经过约 1 秒，HAL 时间应增加约 1000 ms，而 FreeRTOS tick 分别增加约 1000 和 100；两个示例任务的实际周期应基本保持不变。验证完成后恢复模板默认 1000 Hz。准确周期应使用测量引脚和逻辑分析仪等外部时基确认，避免调试暂停干扰测量。
 
 ## 8. 发布与验证范围
 
@@ -233,6 +250,6 @@ CubeMX 只管理时钟、芯片和外设。打开 `Freertos-Model-GCC.ioc`，重
 
 复制目录时 `.gitignore` 不会阻止资源管理器复制文件，应排除 `build/`。克隆会同时保留 `.git` 中的历史和远程地址；作为独立项目发布时，先确认 `git remote -v` 指向新仓库，再推送。
 
-本模板已验证 EIDE Debug、CMake Debug 和 CMake Release 的编译链接，并检查 SVC、PendSV、SysTick 向量及单一 heap 编译范围。尚未完成硬件上的周期测量和 CubeMX 重新生成后的完整验证；更换配置后应重新构建并在开发板验证。
+当前时基分离版本已通过默认 1000 Hz 配置下的 CMake Debug、Release 构建，并使用 Arm GNU Toolchain 完成独立 100 Hz 配置的全量编译链接（开启 -Wall、-Werror）。三个固件的 SVC、PendSV、SysTick、TIM4 中断向量及 HAL 时基覆盖函数均已检查，构建范围只包含 heap_4.c。100 Hz 验证配置和固件位于 build/timebase-validation/tick100，不修改工程默认 1000 Hz 配置。EIDE 构建、硬件周期测量和 CubeMX 再次生成后的完整验证仍需复验。
 
 第三方许可分别保存在 [FreeRTOS/LICENSE.md](FreeRTOS/LICENSE.md)、[Drivers/CMSIS/LICENSE.txt](Drivers/CMSIS/LICENSE.txt)、[器件支持许可证](Drivers/CMSIS/Device/ST/STM32F1xx/LICENSE.txt) 和 [HAL 许可证](Drivers/STM32F1xx_HAL_Driver/LICENSE.txt)。使用和分发时保留原始版权及许可声明。
