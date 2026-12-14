@@ -89,6 +89,25 @@ EIDE 源目录为 `Core/Src`、HAL 驱动源目录、`FreeRTOS/Src`、`FreeRTOS/
 
 编辑器使用 Microsoft C/C++ + EIDE 的配置提供接口，无需手动维护编译数据库路径。在 VS Code 用户设置中启用 `C_Cpp.inlayHints.parameterNames.enabled`，并为 C/C++ 开启 `editor.inlayHints.enabled`，即可显示灰色参数名提示；该提示不写入源码，也不影响编译。
 
+### 构建后段大小统计（Windows）
+
+EIDE Debug 已在 `.eide/eide.yml` 的 `afterBuildTasks` 中启用“显示段大小”任务。构建完成后，任务使用 Windows PowerShell 和当前工具链的 `size.exe` 输出以下四列，单位均为字节：
+
+```text
+    text     data      bss    ._user_heap_stack
+```
+
+| 列名 | 统计内容 |
+| --- | --- |
+| `text` | `size` 汇总的代码和只读数据，通常包含 `.text`、`.rodata`、中断向量表等 |
+| `data` | `size` 汇总的有初始内容的可写数据 |
+| `bss` | ELF 中实际 `.bss` 段的大小，不包含单独列出的 `._user_heap_stack` |
+| `._user_heap_stack` | 链接脚本中堆、主栈的最低空间预留，不代表运行时实际使用量 |
+
+FreeRTOS 的 `ucHeap` 数组已经包含在 `.bss` 中，统计 RAM 时不要重复相加。这里的 `bss` 与 `size` 默认一行汇总中的同名列口径不同，默认汇总可能包含 `._user_heap_stack` 等其他段。
+
+任务通过 `${ToolchainRoot}`、`${CompilerPrefix}`、`${OutDir}` 和 `${ProjectName}` 定位工具及 ELF，无需填写个人绝对路径。需要调整或关闭时，在 EIDE 的“构建配置 → 构建器选项 → 用户任务 → 构建后任务”中编辑“显示段大小”，并保存配置。
+
 ## 4. 使用 CMake 构建
 
 安装 CMake 3.22 或更高版本、Ninja 和 Arm GNU Toolchain，并确保 `cmake`、`ninja`、`arm-none-eabi-gcc` 可在终端中调用。在工程根目录运行：

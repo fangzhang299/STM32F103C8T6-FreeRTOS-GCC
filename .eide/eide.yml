@@ -53,7 +53,11 @@ targets:
         floatingPointHardware: none
         options:
           version: 5
-          afterBuildTasks: []
+          afterBuildTasks:
+            - name: 显示段大小
+              abortAfterFailed: false
+              command: powershell -NoProfile -Command "$s='${ToolchainRoot}/bin/${CompilerPrefix}size.exe';$e='${OutDir}/${ProjectName}.elf';$r=(& $s $e | Select-Object -Last 1).Trim() -split '\s+';$d=@{};& $s -A $e | ForEach-Object {if($_ -match '^(\S+)\s+(\d+)\s+\d+'){$d[$Matches[1]]=$Matches[2]}};'{0,8} {1,8} {2,8} {3,20}' -f 'text','data','bss','._user_heap_stack';'{0,8} {1,8} {2,8} {3,20}' -f $r[0],$r[1],$d['.bss'],$d['._user_heap_stack']"
+              disable: false
           asm-compiler:
             ASM_FLAGS: ""
           beforeBuildTasks: []
