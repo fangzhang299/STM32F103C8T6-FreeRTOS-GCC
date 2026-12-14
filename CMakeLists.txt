@@ -69,3 +69,54 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
 )
+
+if(CMAKE_HOST_WIN32)
+    get_filename_component(ARM_GCC_BIN_DIR
+        "${CMAKE_C_COMPILER}" DIRECTORY
+    )
+
+    find_program(ARM_SIZE_TOOL
+        NAMES arm-none-eabi-size
+        HINTS "${ARM_GCC_BIN_DIR}"
+        REQUIRED
+    )
+
+    # 原样保存 PowerShell 代码
+    set(MEMORY_PRINT_PS [=[
+$ProgressPreference='SilentlyContinue'
+$s=$env:MEMORY_SIZE_TOOL
+$e=$env:MEMORY_ELF
+$r=(& $s $e | Select-Object -Last 1).Trim() -split '\s+'
+$d=@{}
+& $s -A $e | ForEach-Object {
+    if($_ -match '^(\S+)\s+(\d+)\s+\d+') {
+        $d[$Matches[1]]=$Matches[2]
+    }
+}
+'{0,8} {1,8} {2,8} {3,20}' -f 'text','data','bss','._user_heap_stack'
+'{0,8} {1,8} {2,8} {3,20}' -f $r[0],$r[1],$d['.bss'],$d['._user_heap_stack']
+]=])
+
+    # 配置时编码，避免构建时的引号、管道解析冲突
+    string(REPLACE "'" "''"
+        MEMORY_PRINT_QUOTED "${MEMORY_PRINT_PS}"
+    )
+
+    execute_process(
+        COMMAND powershell -NoProfile -Command
+        "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('${MEMORY_PRINT_QUOTED}'))"
+        OUTPUT_VARIABLE MEMORY_PRINT_ENCODED
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY
+    )
+
+    add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E env
+        "MEMORY_SIZE_TOOL=${ARM_SIZE_TOOL}"
+        "MEMORY_ELF=$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
+        powershell -NoProfile -NonInteractive -OutputFormat Text
+        -EncodedCommand "${MEMORY_PRINT_ENCODED}"
+        COMMENT "Printing section sizes"
+        VERBATIM
+    )
+endif()

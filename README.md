@@ -124,6 +124,20 @@ CMake 与 EIDE 使用不同输出目录，避免缓存和固件互相覆盖。CM
 
 新增自定义源码时，同步维护 EIDE 和 CMake 的编译范围。FreeRTOS 接入位于 `cmake/freertos/CMakeLists.txt`，通过根 `CMakeLists.txt` 的 `add_subdirectory(cmake/freertos)` 加载，不写入 CubeMX 管理的构建文件。
 
+### 链接后段大小统计（Windows）
+
+根 `CMakeLists.txt` 已在 Windows 构建主机上为 `Model` 配置 `POST_BUILD` 命令，Debug、Release 链接完成后都会输出以下四列，单位和统计口径与上面的 EIDE 段大小统计一致：
+
+```text
+    text     data      bss    ._user_heap_stack
+```
+
+其中 `bss` 是 ELF 中实际 `.bss` 段的大小，`._user_heap_stack` 为单独列出的链接脚本最低堆栈预留。FreeRTOS 堆数组已包含在 `.bss` 内，不重复统计。
+
+配置时从当前编译器目录查找 `arm-none-eabi-size`，并将内嵌的 PowerShell 命令编码为 `-EncodedCommand` 参数，避免 Windows/Ninja 链接后命令的多层引号冲突。ELF 路径由 `$<TARGET_FILE:Model>` 自动提供，无需个人绝对路径或额外的 `.ps1` 文件。其他构建主机跳过此打印步骤。
+
+修改配置后先重新运行对应的 `cmake --preset Debug` 或 `cmake --preset Release`。统计只在实际执行链接时打印；增量构建提示 `ninja: no work to do` 时不会重复打印。
+
 ## 5. 烧录、调试与预期现象
 
 ### 烧录
